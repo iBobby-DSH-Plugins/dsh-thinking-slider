@@ -6,8 +6,6 @@
 | --- | --- |
 | ![DeepSeek V4.1 Pro 浅色滑块，High 已选中](docs/slider-light.png) | ![DeepSeek V4.1 Pro 深色滑块，High 已选中](docs/slider-dark.png) |
 
-图中以 DeepSeek V4.1 Pro 为例，展示 Low、High、Max 三档。实际档位由 DSH 的模型配置决定。
-
 - 点面板左上角的模型名切换模型。
 - 点右上角的团队图标开关智能体协作，仅主会话可用。
 - 在「设置 → 通用 → 推理滑块」切换样式，选「官方」可恢复内置菜单。
