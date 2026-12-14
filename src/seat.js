@@ -1,3 +1,4 @@
+import {ModelPane, visibleEfforts} from './ModelPane.js'
 import * as react from 'react'
 import {jsx,jsxs} from 'react/jsx-runtime'
 import {createPortal} from 'react-dom'
@@ -85,11 +86,7 @@ const CSS = `
 .tsl-fill[data-mode=energy]::before{background:linear-gradient(100deg,transparent,currentColor,transparent) 0 0/48px 100%;animation-duration:.85s}
 @keyframes tsl-flow{to{background-position:48px 0}}
 }
-.tsl-head{display:flex;align-items:center;justify-content:center;position:relative;min-height:26px;margin-bottom:2px}
-.tsl-level{font-size:17px;line-height:26px;font-weight:500;letter-spacing:.02em;transition:color .18s ease}
-.tsl-back{position:absolute;right:-2px;top:0;display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:999px;background:0 0;color:var(--dsw-alias-label-caption);cursor:pointer;opacity:.85}
-.tsl-back:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
-.tsl-modelRow{display:flex;align-items:center;justify-content:flex-start;gap:4px;min-width:0;flex:1;text-align:left;margin:0;padding:5px 4px;border:0;border-radius:8px;background:0 0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer}
+.tsl-modelRow{display:flex;align-items:center;justify-content:flex-start;gap:4px;min-width:0;flex:0 1 auto;width:fit-content;text-align:left;margin:0;padding:5px 4px;border:0;border-radius:8px;background:0 0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer}
 .tsl-modelRow:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .tsl-modelRow:disabled{cursor:default;color:var(--dsw-alias-label-dimmed)}
 .tsl-modelName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:230px}
@@ -108,25 +105,23 @@ body[data-ds-dark-theme] .tsl-thumb{background:var(--dsw-alias-label-primary);bo
 .tsl-scaleItem{position:absolute;top:0;white-space:nowrap;transform:translateX(-50%);transition:color .18s ease}
 .tsl-scaleItem[data-active=true]{font-weight:500}
 .tsl-empty{margin-top:10px;font-size:12px;line-height:18px;text-align:center;color:var(--dsw-alias-label-caption);display:flex;flex-direction:column;align-items:center;gap:8px}
-.tsl-list{max-height:min(320px,50vh);overflow:auto;margin:0 -6px;padding:0 6px;--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}
-.tsl-group{margin:2px 0 2px}
-.tsl-groupRow{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:5px 8px;border:0;border-radius:6px;background:0 0;color:var(--dsw-alias-label-caption);font:inherit;font-size:11px;line-height:16px;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;text-align:left}
-.tsl-groupRow:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
-.tsl-groupRow:focus-visible{box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary))}
-.tsl-groupRow[data-open=true]{color:var(--dsw-alias-label-secondary)}
-.tsl-groupRow[data-current=true]{color:var(--dsw-alias-brand-primary)}
-.tsl-groupName{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tsl-groupChevron{flex:none;opacity:.65;transition:transform .12s ease}
-.tsl-groupRow[data-open=true] .tsl-groupChevron{transform:rotate(180deg)}
-.tsl-item{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:0 0;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
-.tsl-item:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.tsl-item[data-active=true]{background:var(--dsw-alias-interactive-bg-hover)}
+.tsl-card[data-picker]{display:flex;flex-direction:column;width:max-content;min-width:min(240px,100vw - 24px);max-width:min(420px,100vw - 24px);max-height:min(360px,100dvh - 96px);padding:4px;overflow:hidden;--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}
+.tsl-picker{display:flex;flex-direction:column;min-height:0}
+.tsl-searchRow{position:relative;flex:none;margin:2px 0 3px}
+.tsl-searchRow .tsl-search{display:flex;height:auto;padding:5px 7px;border:0 solid transparent;background:transparent}
+.tsl-searchRow .tsl-search:focus-within{border-color:transparent}
+.tsl-searchRow:has(.tsl-clear) .tsl-search{padding-right:34px}
+.tsl-searchRow .tsl-search input{padding:0;font-size:12px;line-height:normal}
+.tsl-searchRow .tsl-search input::placeholder{color:var(--dsw-alias-label-caption)}
+@media(pointer:coarse){.tsl-searchRow .tsl-search input{font-size:16px}}
+.tsl-clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.tsl-list{min-height:0;overflow-x:hidden;overflow-y:auto}
+.tsl-item{display:flex;align-items:center;gap:6px;box-sizing:border-box;width:100%;min-height:34px;padding:5px 7px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:inherit;font:inherit;font-size:13px;line-height:18px;text-align:left;cursor:pointer}
+.tsl-clear:hover,.tsl-item[data-highlighted]:enabled,.tsl-item:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}
 .tsl-itemText{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tsl-itemMeta{flex:none;display:inline-flex;align-items:center;font-size:11px;color:var(--dsw-alias-label-caption)}
-.tsl-ramp{display:inline-flex;align-items:center;gap:3px}
-.tsl-rampDot{display:block;width:5px;height:5px;border-radius:999px}
-.tsl-rampNone{color:var(--dsw-alias-label-dimmed)}
-.tsl-check{flex:none;width:14px;height:14px}
+.tsl-ramp{display:inline-flex;flex:none;gap:3px}
+.tsl-rampDot{width:5px;height:5px;border-radius:50%;corner-shape:round}
+.tsl-check{display:grid;place-items:center;flex:0 0 14px}
 .tsl-failure{margin:4px 0;padding:6px 8px;border-radius:8px;font-size:12px;line-height:18px;background:var(--dsw-alias-interactive-bg-hover-danger);color:var(--dsw-alias-state-error-primary)}
 .tsl-fallback{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-interactive-bg-hover);font-size:13px;color:var(--dsw-alias-label-secondary)}
 .tsl-fallbackBadge{font-size:11px;color:var(--dsw-alias-state-warn-primary)}
@@ -144,7 +139,12 @@ body[data-ds-dark-theme] .tsl-thumb{background:var(--dsw-alias-label-primary);bo
 const TAG_ID = 'dsh-thinking-slider/styles.css'
 const installStyles = () => {
   if (typeof document === 'undefined') return
-  if (document.querySelector(`style[data-plugin-css=${JSON.stringify(TAG_ID)}]`) !== null) return
+  // The host can reload the plugin without replacing the document.
+  const existing = document.querySelector(`style[data-plugin-css=${JSON.stringify(TAG_ID)}]`)
+  if (existing) {
+    if (existing.textContent !== CSS) existing.textContent = CSS
+    return
+  }
   const tag = document.createElement('style')
   tag.dataset.plugin = 'dsh-thinking-slider'
   tag.dataset.pluginCss = TAG_ID
@@ -221,8 +221,6 @@ class SeatBoundary extends react.Component {
 // ---------------------------------------------------------------------
 // The seat
 // ---------------------------------------------------------------------
-const CHECK_PATH = 'M2.5 8.2 6 11.5 13.5 4'
-
 /**
  * The one geometry both the fill and the knob use.
  *
@@ -256,14 +254,6 @@ function Seat(props) {
 
   const [open, setOpen] = react.useState(false)
   const [pane, setPane] = react.useState('effort')
-  /**
-   * Which provider's models are showing in the model pane, or null.
-   *
-   * One provider at a time (accordion): every provider starts collapsed, so the
-   * pane opens as a short list of route names instead of every model of every
-   * route at once.
-   */
-  const [openGroup, setOpenGroup] = react.useState(null)
   const [preview, setPreview] = react.useState(null)
   const [notice, setNotice] = react.useState(null)
   const [placement, setPlacement] = react.useState(null)
@@ -305,11 +295,7 @@ function Seat(props) {
   }, [groups, current])
 
   const reasoning = currentModel?.reasoning
-  const efforts = react.useMemo(() => {
-    const levels = reasoning?.efforts ?? []
-    if (!['deepseek-account', 'deepseek-official'].includes(current?.provider)) return levels
-    return levels.filter(level => level.id !== 'off' || reasoning.defaultEffort === 'off')
-  }, [reasoning, current?.provider])
+  const efforts = react.useMemo(() => visibleEfforts(current?.provider, reasoning), [reasoning, current?.provider])
   const supported = efforts.length > 0
   const activeEffort = current?.reasoningEffort ?? currentModel?.reasoning?.defaultEffort ?? null
   /**
@@ -605,117 +591,17 @@ function Seat(props) {
       notice !== null ? jsx('div', { className: 'tsl-failure', role:'alert', children: notice }) : null,
     ],
   })
-  const modelPane = jsxs('div', {
-    children: [
-      jsxs('div', {
-        className: 'tsl-head',
-        children: [
-          jsx('button', {
-            type: 'button',
-            className: 'tsl-back',
-            style: { left: -2, right: 'auto' },
-            title: '返回推理强度',
-            'aria-label': '返回推理强度',
-            onClick: () => setPane('effort'),
-            children: jsx('svg', {
-              width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
-              children: jsx('path', {
-                d: 'M10 3.5 5.5 8 10 12.5',
-                stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
-              }),
-            }),
-          }),
-          jsx('span', { className: 'tsl-level', style: { fontSize: 15 }, children: '选择模型' }),
-        ],
-      }),
-      jsx('div', { style: { height: 10 } }),
-      jsxs('div', {
-        className: 'tsl-list',
-        role: 'listbox',
-        children: [
-          groups.length === 0 ? jsx('div', { className: 'tsl-empty', children: '正在加载模型目录…' }) : null,
-          ...groups.map((group) => {
-            const models = Array.isArray(group?.models) ? group.models : []
-            const id = group?.id
-            const expanded = openGroup !== null && openGroup === id
-            const holdsCurrent = current !== null && current.provider === id
-            return jsxs('div', {
-              className: 'tsl-group',
-              children: [
-                jsxs('button', {
-                  type: 'button',
-                  className: 'tsl-groupRow',
-                  'aria-expanded': expanded,
-                  'data-open': expanded,
-                  'data-current': holdsCurrent,
-                  title: `${group?.name ?? id} · ${models.length} 个模型，点击${expanded ? '收起' : '展开'}`,
-                  onClick: () => setOpenGroup(expanded ? null : id),
-                  children: [
-                    jsx('span', { className: 'tsl-groupName', children: group?.name ?? id }),
-                    jsx('svg', {
-                      className: 'tsl-groupChevron', width: 12, height: 12, viewBox: '0 0 16 16',
-                      fill: 'none', 'aria-hidden': true,
-                      children: jsx('path', {
-                        d: 'M4 6.5 8 10.5 12 6.5',
-                        stroke: 'currentColor', strokeWidth: 1.5,
-                        strokeLinecap: 'round', strokeLinejoin: 'round',
-                      }),
-                    }),
-                  ],
-                }, `group-${id}`),
-                ...expanded ? models.map((model) => {
-                  const selected = current !== null && current.provider === group.id && current.model === model?.id
-                  const levels = Array.isArray(model?.reasoning?.efforts) ? model.reasoning.efforts : []
-                  const names = levels.map((level) => level?.name ?? level?.id).join(' · ')
-                  return jsxs('button', {
-                    type: 'button',
-                    role: 'option', disabled: locked || busy,
-                    'aria-selected': selected,
-                    className: 'tsl-item',
-                    'data-active': selected,
-                    title: levels.length > 0 ? `推理等级：${names}` : '这个模型没有推理等级',
-                    onClick: () => chooseModel(group, model),
-                    children: [
-                      jsx('span', { className: 'tsl-itemText', children: model?.name ?? model?.id }),
-                      jsx('span', {
-                        className: 'tsl-itemMeta',
-                        'aria-hidden': true,
-                        children: levels.length > 0
-                          ? jsx('span', {
-                              className: 'tsl-ramp',
-                              children: levels.map((level, at) => jsx('i', {
-                                className: 'tsl-rampDot',
-                              }, `dot-${level?.id ?? at}`)),
-                            })
-                          : jsx('span', { className: 'tsl-rampNone', children: '—' }),
-                      }),
-                      selected
-                        ? jsx('svg', {
-                            className: 'tsl-check', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
-                            children: jsx('path', {
-                              d: CHECK_PATH, stroke: 'currentColor', strokeWidth: 1.8,
-                              strokeLinecap: 'round', strokeLinejoin: 'round',
-                            }),
-                          })
-                        : null,
-                    ],
-                  }, `${group.id}/${model?.id}`)
-                }) : [],
-              ],
-            }, group?.id)
-          }),
-          ...failures.map((failure) => jsx('div', {
-            className: 'tsl-failure',
-            children: `${failure?.name ?? failure?.id}: ${failure?.message ?? '加载失败'}`,
-          }, `failure/${failure?.id}`)),
-          notice !== null ? jsx('div', { className: 'tsl-failure', children: notice }) : null,
-        ],
-      }),
-    ],
-  })
+  const modelPane = [
+    jsx(ModelPane, {groups, current, busy: locked || busy, choose: chooseModel, t: props.modelText}, 'models'),
+    ...failures.map(failure => jsx('div', {
+      className: 'tsl-failure', children: failure.name + ': ' + failure.message,
+    }, 'failure/' + failure.id)),
+    notice && jsx('div', {className: 'tsl-failure', role: 'alert', children: notice}, 'notice'),
+  ]
 
   const card = jsx(MenuSurface, {
     'data-model-menu': '',
+    'data-picker': pane === 'model' ? '' : undefined,
     ref: cardRef,
     className: 'tsl-card',
     role: 'group',
@@ -900,6 +786,7 @@ export function register(ctx, teamButton) {
             available,
             sessionId,
             TeamButton: teamButton,
+            modelText: ctx.locale?.bind('model'),
             translate: ctx.locale?.bind('agent-team'),
             saveTeam: scope.remote?.agentTeams && ((enabled) => scope.remote.agentTeams.setEnabled(sessionId, enabled)),
             directory: directory.store,

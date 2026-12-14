@@ -69,6 +69,7 @@ const React = {
     }
     return [hookSlots[at], set]
   },
+  useId() {return 'picker'},
   useRef(initial) {
     const at = hookCursor++
     if (!(at in hookSlots)) hookSlots[at] = { current: initial }
@@ -173,10 +174,11 @@ const setDarkTheme = (dark) => {
   for (const callback of [...bodyWatchers]) callback()
 }
 
+const pluginStyles = []
 globalThis.document = {
-  querySelector: () => null,
+  querySelector: selector => pluginStyles.find(tag => selector === `style[data-plugin-css="${tag.dataset.pluginCss}"]`) ?? null,
   createElement: () => ({ dataset: {}, textContent: '', style: {}, appendChild() {} }),
-  head: { appendChild() {} },
+  head: { appendChild(tag) { pluginStyles.push(tag) } },
   body: { hasAttribute: (name) => bodyAttributes.has(name) },
   addEventListener: addListener(listeners.document),
   removeEventListener: removeListener(listeners.document),
@@ -239,7 +241,7 @@ let loadedId
 let factoryRef
 
 const require_ = (id) => {
-  if (id === "@deepseek-ai/dsh-client-ui-primitives") return {IconChevronDownOutlineRegular:"svg", IconAgentsOutlineRegular:"svg", Modal:"modal", Button:"button", MenuSurface:"menu-surface", IconDataOutlineRegular:"svg", IconChevronRightOutlineRegular:"svg"}
+  if (id === "@deepseek-ai/dsh-client-ui-primitives") return {MenuGroup:"section", Input:"input", IconCheckOutlineRegular:"svg", IconCloseFillRegular:"svg", IconChevronDownOutlineRegular:"svg", IconAgentsOutlineRegular:"svg", Modal:"modal", Button:"button", MenuSurface:"menu-surface", IconDataOutlineRegular:"svg", IconChevronRightOutlineRegular:"svg"}
   if (id === 'react') return React
   if (id === 'react/jsx-runtime') return { jsx, jsxs }
   if (id === 'react-dom') return { createPortal: (children) => children }
@@ -248,6 +250,13 @@ const require_ = (id) => {
 
 new Function('window', 'document', fs.readFileSync(path.join(pluginDir, 'lib', 'client.js'), 'utf8'))(globalThis.window, globalThis.document)
 const mod = factoryRef(require_)
+const installedStyle = pluginStyles[0]
+const currentCss = installedStyle.textContent
+check('fresh load installs the model search styles', currentCss.includes('.tsl-searchRow .tsl-search'))
+installedStyle.textContent = '.tsl-groupRow { display:flex }'
+factoryRef(require_)
+check('hot reload refreshes the original stylesheet without duplication',
+  pluginStyles.length === 1 && installedStyle.textContent === currentCss)
 
 check('loader id', loadedId === 'dsh-thinking-slider', String(loadedId))
 check('exports apply + inject', typeof mod.apply === 'function' && Array.isArray(mod.inject), (mod.inject ?? []).join(','))
@@ -548,7 +557,7 @@ const renderSeat = (props = {}) => {
   for (let pass = 0; pass < 8; pass += 1) {
     hookCursor = 0
     stateDirty = false
-    tree = expand(reg.component({ ...face, locked: false, ...props }))
+    tree = expand(reg.component({ ...face, modelText: key => key, locked: false, ...props }))
     flushEffects()
     pumpFrames(2)
     pruneUnmounted()
@@ -674,42 +683,30 @@ snapshot.current = { provider: 'tokenrhythm', model: 'glm-5.3', reasoningEffort:
 view = collect(renderSeat())
 byClass(view, 'tsl-modelRow')[0].props.onClick()
 view = collect(renderSeat())
-check('model pane groups by provider', byClass(view, 'tsl-group').length === 2, String(byClass(view, 'tsl-group').length))
-// Collapsed by default: the pane opens as a short list of route names, not every
-// model of every route.
-{
-  const rows = byClass(view, 'tsl-groupRow')
-  check('every provider is collapsed by default',
-    rows.length === 2 && rows.every((row) => row.props['aria-expanded'] === false),
-    rows.map((row) => row.props['aria-expanded']).join(','))
-  check('no model rows are rendered while collapsed', byClass(view, 'tsl-item').length === 0,
-    String(byClass(view, 'tsl-item').length))
-}
-
-// Open the first provider: only its models appear.
-byClass(view, 'tsl-groupRow')[0].props.onClick()
+const items = byClass(view, 'tsl-item')
+check('all providers are visible', view.filter(n => n.type === 'section').length === 2 && items.length === 3)
+check('small catalogs omit search', !view.some(n => n.props.role === 'searchbox'))
+check('every model reserves a check slot', byClass(view,'tsl-check').length === items.length)
+check('only current model checked', items.map(n => n.props['aria-checked']).join() === 'true,false,false')
+check('one dot per effort', items.map(n => byClass(collect(n),'tsl-rampDot').length).join() === '4,0,1')
+check('dots precede check', items.every(n => n.props.children.at(-2).props.className === 'tsl-ramp' && n.props.children.at(-1).props.className === 'tsl-check'))
+check('tooltip lists levels', items[0].props.title.includes('Off') && items[0].props.title.includes('Max'))
+snapshot.groups = [...catalogue, { id: 'deepseek-official', name: 'DeepSeek API', models: [
+  { id: 'example', name: 'Example', reasoning: { defaultEffort: 'high', efforts: [{id:'off'}, {id:'high'}] } },
+  { id: 'second', name: 'Second' },
+]}]
 view = collect(renderSeat())
-let items = byClass(view, 'tsl-item')
-check('clicking a provider reveals only its models', items.length === 2, String(items.length))
-check('the expanded provider is marked open',
-  byClass(view, 'tsl-groupRow')[0]?.props['aria-expanded'] === true)
-check('a reasoning model shows one ramp dot per level', byClass(view, 'tsl-rampDot').length === 4, String(byClass(view, 'tsl-rampDot').length))
-check('the ramp lists the level names in its tooltip', String(items[0]?.props?.title ?? '').includes('Off') && String(items[0]?.props?.title ?? '').includes('Max'), String(items[0]?.props?.title))
-check('a model with no levels shows no ramp dots', byClass(view, 'tsl-ramp').length === 1, String(byClass(view, 'tsl-ramp').length))
-check('a model with no levels shows a muted dash instead', byClass(view, 'tsl-rampNone').length === 1, String(byClass(view, 'tsl-rampNone').length))
-check('no element was passed a children array as its key', misArityLeaf(view).length === 0,
-  misArityLeaf(view).map((n) => n.type).join(', ') || 'none')
-
-// Accordion: opening the second provider closes the first.
-byClass(view, 'tsl-groupRow')[1].props.onClick()
+const search = view.find(n => n.props.role === 'searchbox')
+check('search appears above four models', !!search)
+check('official provider first, dots match available slider stops', byClass(collect(byClass(view,'tsl-item')[0]),'tsl-rampDot').length === 1)
+search.props.onChange({target:{value:'exmp'}})
 view = collect(renderSeat())
-items = byClass(view, 'tsl-item')
-check('opening another provider collapses the previous one',
-  items.length === 1 && textOf(items[0]).includes('deepseek-v4-pro'),
-  `${items.length}: ${items.map((item) => textOf(item)).join('|')}`)
-
+check('DSH fuzzy search narrows the list', byClass(view,'tsl-item').length === 1 && textOf(byClass(view,'tsl-item')[0]).includes('Example'))
+search.props.onChange({target:{value:''}})
+snapshot.groups = catalogue
+view = collect(renderSeat())
 calls.length = 0
-items[0].props.onClick()
+byClass(view,'tsl-item')[2].props.onClick()
 await new Promise((resolve) => setTimeout(resolve, 0))
 check('picking a model selects that provider/model', calls.at(-1)?.provider === 'teds' && calls.at(-1)?.model === 'deepseek-v4-pro', JSON.stringify(calls.at(-1) ?? null))
 check('picking a model carries its default level', 'reasoningEffort' in (calls.at(-1) ?? {}) === false, JSON.stringify(calls.at(-1) ?? null))
