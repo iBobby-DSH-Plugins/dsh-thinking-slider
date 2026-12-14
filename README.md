@@ -12,9 +12,13 @@
 
 已适配 [Liquid Glass](https://github.com/iBobby-DSH-Plugins/dsh-liquid-glass)。启用后，滑块面板和模型列表自动使用 Regular 玻璃。
 
+## 兼容性
+
+已在 DSH 0.3.0-rc.2 验证源码、自动化测试和隔离 Web 加载。
+
 ## 安装
 
-适用于 DSH `0.3.0-rc.1`。在插件管理中选择本地安装，指向本仓库目录即可，无需构建。
+适用于 DSH `0.3.0-rc.2`。在插件管理中选择本地安装，指向本仓库目录即可，无需构建。
 
 ## 开发
 
