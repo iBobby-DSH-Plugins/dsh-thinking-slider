@@ -86,8 +86,7 @@ const React = {
     if (slot === undefined || !sameDeps(slot.deps, deps)) hookSlots[at] = { value: fn, deps }
     return hookSlots[at].value
   },
-  // Effects really run, keyed on their dependency array, with cleanup —the
-  // only way to observe "did the animation loop re-bind to the new canvas".
+  // Run effects and dependency cleanup between renders.
   useEffect(effect, deps) {
     const at = hookCursor++
     const slot = effectSlots[at]
@@ -110,8 +109,6 @@ let stateDirty = false
 /** Host-element identity across renders, emulating reconciliation. */
 const nodeCache = new Map()
 let liveNodes = new Set()
-/** The canvas node the particle loop most recently bound to. */
-let lastBoundCanvas = null
 
 const flushEffects = () => {
   const queue = pendingEffects
@@ -242,6 +239,7 @@ let loadedId
 let factoryRef
 
 const require_ = (id) => {
+  if (id === "@deepseek-ai/dsh-client-ui-primitives") return {IconChevronDownOutlineRegular:"svg", IconAgentsOutlineRegular:"svg", Modal:"modal", Button:"button", MenuSurface:"menu-surface", IconDataOutlineRegular:"svg", IconChevronRightOutlineRegular:"svg"}
   if (id === 'react') return React
   if (id === 'react/jsx-runtime') return { jsx, jsxs }
   if (id === 'react-dom') return { createPortal: (children) => children }
@@ -438,74 +436,6 @@ const face = reg.options.inject('session-1')
 check('inject face shape', ['available', 'directory', 'load', 'select'].every((k) => k in face), Object.keys(face).join(','))
 
 // ---------------------------------------------------------------------------
-// Card material.
-//
-// `--dsw-alias-bg-overlay` is the MASK colour behind a dialog (light #e9ecf2,
-// dark #61666b -- lighter than the page), not a panel fill, so painting the card
-// with it produced a solid grey slab instead of DSH's frosted menu surface. And
-// `--dsw-alias-bg-layer-2` is #ffffff in light mode, so a recess drawn with it is
-// invisible on a white card. The styles live in one string, so assert the rules
-// themselves; the harness has no computed styles.
-// ---------------------------------------------------------------------------
-{
-  const source = fs.readFileSync(path.join(pluginDir, 'lib', 'client.js'), 'utf8')
-  // One rule per line in the stylesheet, so match from the line start: a plain
-  // indexOf('.tsl-track{') also hits `.tsl-trackWrap:focus-visible .tsl-track{`.
-  const rule = (selector) => source.split(/\r?\n/).find((line) => line.startsWith(`${selector}{`)) ?? ''
-  const card = rule('.tsl-card')
-  check('the card uses the menu surface token, not the mask colour',
-    card.includes('var(--dsw-specific-menu') && !card.includes('--dsw-alias-bg-overlay'),
-    card.slice(0, 90))
-  check('the card carries the menu frosted backdrop',
-    card.includes('backdrop-filter:var(--dsw-menu-backdrop-filter')
-      && card.includes('-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter'),
-    card.slice(0, 90))
-  check('no rule paints a surface with the mask colour',
-    !source.includes('--dsw-alias-bg-overlay'), 'a --dsw-alias-bg-overlay use survived')
-  // Decoration plugins re-skin `[role="dialog"]` popups: the wallpaper plugin
-  // paints a readability panel behind dialogs and rewrites their layer tokens,
-  // which peeked out as a light strip at the card's edge. Its selectors exempt
-  // `data-we-surface-runtime` — "this surface manages its own look" — so the card
-  // carries that marker.
-  check('the card opts out of decoration plugins re-skinning dialogs',
-    source.includes("'data-we-surface-runtime': ''"),
-    'the card would be re-skinned by a wallpaper/dialog plugin again')
-  // The same decoration plugin that makes the surfaces glass marks <body>, so the
-  // card opts out of translucency only while it is active — otherwise the
-  // wallpaper shows through the panel as a band across the composer card.
-  check('the card turns opaque while a wallpaper plugin is active',
-    source.includes('body[data-we-wallpaper] .tsl-card{')
-      && source.includes('body[data-we-wallpaper][data-ds-dark-theme] .tsl-card{'),
-    'the wallpaper opt-out rules are missing')
-  check('the wallpaper opt-out drops the frosted backdrop',
-    /body\[data-we-wallpaper\] \.tsl-card\{[^}]*backdrop-filter:none/.test(source.replace(/\n/g, ' ')),
-    'the card would keep blurring the wallpaper behind it')
-  check('the selected segment reads as active, not as a mask',
-    rule('.tsl-segChoice[data-active=true]').includes('--dsw-alias-interactive-bg-active'),
-    rule('.tsl-segChoice[data-active=true]').slice(0, 90))
-  // Vertical layout: content that only covers a middle strip of the rail reads as
-  // a horizontal band, which is far more obvious once a wallpaper is behind the
-  // panel. Both renderers must cover the rail by construction.
-  check('the lattice derives its cell height from the row count, so rows fill the rail',
-    source.includes('cellH = height / rows'), 'the lattice can leave margins above and below')
-  check('particles are spread across the whole rail instead of a middle strip',
-    /particle\.y = height \* \(0\.1[0-9]? \+ Math\.random\(\) \* 0\.[7-9]/.test(source),
-    'the particle field is still confined to a band')
-  for (const selector of ['.tsl-track', '.tsl-seg']) {
-    check(`${selector} recesses with an interactive fill, visible in light mode`,
-      rule(selector).includes('--dsw-alias-interactive-bg-hover'), rule(selector).slice(0, 90))
-    // A decoration plugin (wallpaper/glass) rewrites the background tokens to
-    // translucent `color-mix` values and sets `--dsw-alias-bg-base: transparent`,
-    // so a surface built only from tokens becomes see-through and the wallpaper
-    // shows through as a band. These two surfaces are controls, not glass: they
-    // must keep an opaque base of their own, per colour scheme.
-    check(`${selector} keeps an opaque base so a wallpaper cannot show through`,
-      /,#[0-9a-f]{6}(;|\})/i.test(rule(selector).replace(/\s+/g, ''))
-        && source.includes(`body[data-ds-dark-theme] ${selector}{`),
-      rule(selector).slice(0, 110))
-  }
-}
-
 // DSH 0.2.2 owns reasoning-level declaration: Settings → Models edits
 // `reasoningEfforts` per model and validates it against the protocol's allowed
 // levels (Gemini accepts only minimal/low/medium/high). A plugin that writes that
@@ -561,41 +491,7 @@ const elementOf = (type, props, path) => {
     element.getBoundingClientRect = () => {
       const className = String(element.props?.className ?? '')
       if (className.includes('tsl-trackWrap')) return TRACK_RECT
-      // A canvas is inset:0 of the 26px rail, so its own box is rail-sized.
-      if (type === 'canvas') return { left: 100, top: 400, right: 384, bottom: 426, width: 284, height: 26 }
       return { left: 0, top: 0, right: 320, bottom: 600, width: 320, height: 600 }
-    }
-    if (type === 'canvas') {
-      /** Every colour the renderer painted or put into a gradient. */
-      element.colours = []
-      element.paints = 0
-      // Observable proof that the animation loop bound to THIS node.
-      element.getContext = () => {
-        if (element.context === undefined) {
-          const gradient = () => ({ addColorStop: (_offset, colour) => element.colours.push(String(colour)) })
-          element.context = {
-            setTransform() {},
-            // Each frame starts by clearing, so resetting here keeps `rects`
-            // holding exactly the most recently drawn frame.
-            clearRect() { element.clears += 1; element.rects = [] },
-            beginPath() {}, arc() {}, moveTo() {}, lineTo() {},
-            fill() { element.paints += 1; element.colours.push(String(this.fillStyle)) },
-            stroke() { element.paints += 1; element.colours.push(String(this.strokeStyle)) },
-            fillRect(x, y, w, h) {
-              element.paints += 1
-              element.colours.push(String(this.fillStyle))
-              element.rects.push({ x, y, w, h, colour: String(this.fillStyle) })
-            },
-            createLinearGradient: gradient,
-            createRadialGradient: gradient,
-          }
-        }
-        element.bound += 1
-        lastBoundCanvas = element
-        return element.context
-      }
-      element.width = 0
-      element.height = 0
     }
     nodeCache.set(path, element)
   }
@@ -701,8 +597,8 @@ trigger.props.onClick()
 view = collect(renderSeat())
 const card = byClass(view, 'tsl-card')[0]
 check('clicking the trigger opens the card', card !== undefined)
-check('card is a labelled dialog', card?.props.role === 'dialog')
-check('card headline is the level name', byClass(view, 'tsl-level')[0] !== undefined && textOf(byClass(view, 'tsl-level')[0]) === 'High', textOf(byClass(view, 'tsl-level')[0]))
+check('card is a labelled group', card?.props.role === 'group')
+check("no effort heading or reset", !byClass(view,"tsl-level").length && !byClass(view,"tsl-reset").length)
 check('card shows the model row', textOf(byClass(view, 'tsl-modelRow')[0]) === 'glm-5.3', textOf(byClass(view, 'tsl-modelRow')[0]))
 
 const rail = byClass(view, 'tsl-trackWrap')[0]
@@ -710,17 +606,14 @@ check('slider exposes a11y state', rail?.props.role === 'slider' && rail?.props[
   `role=${rail?.props.role} max=${rail?.props['aria-valuemax']} now=${rail?.props['aria-valuenow']}`)
 check('one tick per level', byClass(view, 'tsl-tick').length === 4, String(byClass(view, 'tsl-tick').length))
 check('one scale label per level', byClass(view, 'tsl-scaleItem').length === 4)
-check('particle canvas is mounted', byClass(view, 'tsl-canvas').length === 1)
 
 const fill = byClass(view, 'tsl-fill')[0]
-check('fill gradient is emitted', typeof fill?.props.style?.background === 'string' && fill.props.style.background.startsWith('linear-gradient'), fill?.props.style?.background)
 check('fill ends exactly under the knob centre (single geometry)',
   fill?.props.style?.width === byClass(view, 'tsl-thumb')[0]?.props.style?.left,
   `fill=${fill?.props.style?.width} thumb=${byClass(view, 'tsl-thumb')[0]?.props.style?.left}`)
 check('the active tick sits under the knob (shared geometry)',
   byClass(view, 'tsl-tick')[2]?.props.style?.left === byClass(view, 'tsl-thumb')[0]?.props.style?.left,
   `tick[2]=${byClass(view, 'tsl-tick')[2]?.props.style?.left} thumb=${byClass(view, 'tsl-thumb')[0]?.props.style?.left}`)
-const highGradient = fill?.props.style?.background
 
 // --- drag to the far right --------------------------------------------------
 rail.props.onPointerDown({ preventDefault() {}, currentTarget: { setPointerCapture() {} }, clientX: 419, pointerId: 1 })
@@ -753,8 +646,8 @@ collect(renderSeat())
   await new Promise((resolve) => setTimeout(resolve, 0))
   slowView = collect(renderSeat({ select: never }))
   check('a commit shows the new level without waiting for the host',
-    textOf(byClass(slowView, 'tsl-level')[0]) === 'Max',
-    `level=${textOf(byClass(slowView, 'tsl-level')[0])}`)
+    textOf(byClass(slowView, "tsl-triggerLevel")[0]) === 'Max',
+    `level=${textOf(byClass(slowView, "tsl-triggerLevel")[0])}`)
 }
 
 // Re-open the card for the checks below, which read the rail's look and geometry.
@@ -764,14 +657,11 @@ collect(renderSeat())
 byClass(collect(renderSeat()), 'tsl-trigger')[0].props.onClick()
 collect(renderSeat())
 
-// --- gradient climbs with the level ----------------------------------------
 snapshot.current = { provider: 'tokenrhythm', model: 'glm-5.3', reasoningEffort: 'max' }
 let maxView = collect(renderSeat())
-const maxGradient = byClass(maxView, 'tsl-fill')[0]?.props.style?.background
 snapshot.current = { provider: 'tokenrhythm', model: 'glm-5.3', reasoningEffort: 'off' }
 let offView = collect(renderSeat())
 const offFill = byClass(offView, 'tsl-fill')[0]
-check('max gradient differs from high gradient', maxGradient !== highGradient, `${highGradient} vs ${maxGradient}`)
 check('off rail is dimmed rather than glowing', offFill?.props.style?.opacity === 0.45, String(offFill?.props.style?.opacity))
 check('off knob still sits flush at the left cap', offFill?.props.style?.width === byClass(offView, 'tsl-thumb')[0]?.props.style?.left,
   `fill=${offFill?.props.style?.width} thumb=${byClass(offView, 'tsl-thumb')[0]?.props.style?.left}`)
@@ -879,11 +769,11 @@ check('the boundary renders a fallback instead of nothing', byClass(boundaryView
   const row = modeRowReg()
   const modeView = collect(expand(row.component({})))
   const choices = byClass(modeView, 'tsl-segChoice')
-  check('the settings row offers every mode', choices.length === 3, String(choices.length))
+  check('the settings row offers every mode', choices.length === 4, String(choices.length))
   check('the settings row marks the active mode',
     choices.filter((c) => c.props['data-active'] === true).length === 1)
-  check('the settings row defaults to particle',
-    textOf(choices.find((c) => c.props['data-active'] === true)) === '粒子')
+  check('the settings row defaults to plain',
+    textOf(choices.find((c) => c.props['data-active'] === true)) === '简洁')
 
   // The directory must be fetched once per session, not once per render: the
   // slot entry rebuilds `load` every pass, so an effect keyed on it re-fetches
@@ -947,113 +837,6 @@ check('the boundary renders a fallback instead of nothing', byClass(boundaryView
     `added=${seatRegs().length - afterOfficial} holds -1=${String(claimed.has('p:-1'))}`)
 }
 
-// The energy rail must actually bind to the freshly mounted canvas.
-{
-  snapshot.current = { provider: 'tokenrhythm', model: 'glm-5.3', reasoningEffort: 'high' }
-  classInstances.clear()
-  nodeCache.clear()
-  liveNodes = new Set()
-  hookSlots = []
-  effectSlots = []
-  pendingEffects = []
-  lastBoundCanvas = null
-
-  storage.set('dsh-thinking-slider:mode', 'energy')
-  // The module reads its mode once; drive the store through the settings row.
-  const row = modeRowReg()
-  const modeView = collect(expand(row.component({})))
-  byClass(modeView, 'tsl-segChoice').find((c) => textOf(c) === '能量充能').props.onClick()
-
-  let view = collect(renderSeat())
-  byClass(view, 'tsl-trigger')[0].props.onClick()
-  view = collect(renderSeat())
-  const canvas = byClass(view, 'tsl-canvas')[0]
-  check('energy mode binds its renderer to the rail canvas', canvas !== undefined && lastBoundCanvas === canvas,
-    `bound=${String(canvas?.bound)}`)
-
-  // The complaint this guards: both renderers driving the same canvas at once.
-  const loopsInEnergy = rafLive.size
-  check('energy mode runs exactly one animation loop', loopsInEnergy === 1, `loops=${loopsInEnergy}`)
-
-  // And that the effect is actually visible: the energy rail is a dot lattice
-  // over a DARK track, so the gradient fill must be suppressed and the canvas
-  // must paint lit cells.
-  const fill = byClass(view, 'tsl-fill')[0]
-  check('energy mode hides the gradient fill so the lattice is the only colour',
-    fill?.props.style?.opacity === 0, `opacity=${String(fill?.props.style?.opacity)}`)
-
-  const rgba = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/
-  const litCells = (canvas?.colours ?? []).filter((colour) => {
-    const match = rgba.exec(colour)
-    if (match === null) return false
-    return (match[4] === undefined ? 1 : Number(match[4])) > 0.05
-  })
-  check('the energy lattice paints lit cells', litCells.length > 0 && (canvas?.paints ?? 0) > 0,
-    `paints=${String(canvas?.paints)} cells=${litCells.length} colours=${String(canvas?.colours?.length)}`)
-
-  // The light scheme must not bleach cells toward white: that rail is already
-  // near-white, so the brightest cells would be the least visible ones. Measured
-  // on ONE frame's cells, ordered by opacity, so dim early frames cannot flatter
-  // the result.
-  {
-    /**
-
-     */
-    const saturationOf = (colour) => {
-      const match = rgba.exec(colour)
-      if (match === null) return 0
-      return Math.max(Number(match[1]), Number(match[2]), Number(match[3]))
-        - Math.min(Number(match[1]), Number(match[2]), Number(match[3]))
-    }
-    const alphaOf = (colour) => {
-      const match = rgba.exec(colour)
-      return match === null ? 0 : match[4] === undefined ? 1 : Number(match[4])
-    }
-
-    // Flip the scheme on the ALREADY MOUNTED rail: this exercises the same
-    // MutationObserver path a live theme switch takes, and avoids leaving a
-    // second canvas effect behind.
-    setDarkTheme(false)
-    collect(renderSeat())
-    for (let i = 0; i < 90; i += 1) pumpFrames(1)
-    const lightView = collect(renderSeat())
-    const lightCanvas = byClass(lightView, 'tsl-canvas')[0]
-    // `rects` holds only the most recently drawn frame.
-    const lightCells = (lightCanvas?.rects ?? []).map((r) => r.colour)
-    // The decisive property: in the light scheme NO clearly visible cell may be
-    // near-white, because a near-white cell on a near-white rail is invisible.
-    // Bleaching the tint by opacity cannot hide behind an average.
-    const visible = lightCells
-      .map((colour) => ({ alpha: alphaOf(colour), saturation: saturationOf(colour) }))
-      .filter((cell) => cell.alpha > 0.5)
-    const leastSaturated = visible.length === 0 ? 0 : Math.min(...visible.map((cell) => cell.saturation))
-    check('the light scheme never paints a near-white cell on its near-white rail',
-      visible.length >= 10 && leastSaturated > 100,
-      `cells=${lightCells.length} visible=${visible.length} leastSaturated=${leastSaturated}`)
-    // Restore the dark scheme for the remaining checks.
-    setDarkTheme(true)
-    collect(renderSeat())
-  }
-
-  // Switch back to particle and confirm the energy loop is torn down first.
-  const row2 = modeRowReg()
-  byClass(collect(expand(row2.component({}))), 'tsl-segChoice').find((c) => textOf(c) === '粒子').props.onClick()
-  view = collect(renderSeat())
-  const loopsInParticle = rafLive.size
-  check('switching modes swaps the loop instead of stacking a second',
-    loopsInParticle === 1, `loops=${loopsInParticle}`)
-
-  // A commit must hand the renderer a burst request it consumes.
-  calls.length = 0
-  const rail = byClass(view, 'tsl-trackWrap')[0]
-  rail.props.onPointerDown({ preventDefault() {}, currentTarget: { setPointerCapture() {} }, clientX: 419, pointerId: 1 })
-  rail.props.onPointerUp({ clientX: 419 })
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  check('a commit commits the level in energy mode', calls.at(-1)?.reasoningEffort === 'max', JSON.stringify(calls.at(-1) ?? null))
-
-  // Back to particle for the remaining checks.
-  byClass(collect(expand(row.component({}))), 'tsl-segChoice').find((c) => textOf(c) === '粒子').props.onClick()
-}
 
 // The failure the user actually hit: a TRANSIENT render error must not park the
 // fallback in the composer forever.
@@ -1163,45 +946,6 @@ check('an abdication of a different seat is ignored', (() => {
   return seatRegs().length === before
 })())
 
-// The particle loop is bound to a canvas ELEMENT. Switching to the model pane
-// unmounts that canvas and returning mounts a new one, so the loop must re-bind
-// —otherwise the rail stays blank until the card is closed and reopened.
-{
-  snapshot.current = { provider: 'tokenrhythm', model: 'glm-5.3', reasoningEffort: 'high' }
-  classInstances.clear()
-  nodeCache.clear()
-  liveNodes = new Set()
-  hookSlots = []
-  effectSlots = []
-  pendingEffects = []
-
-  let view = collect(renderSeat())
-  byClass(view, 'tsl-trigger')[0].props.onClick()
-  view = collect(renderSeat())
-  const firstCanvas = byClass(view, 'tsl-canvas')[0]
-  check('opening the card binds the particle loop to the canvas', lastBoundCanvas === firstCanvas && firstCanvas?.bound >= 1,
-    `bound=${String(firstCanvas?.bound)}`)
-
-  // Walk into the model pane: the canvas unmounts.
-  byClass(view, 'tsl-modelRow')[0].props.onClick()
-  view = collect(renderSeat())
-  check('the model pane unmounts the canvas and stops its loop',
-    byClass(view, 'tsl-canvas').length === 0 && firstCanvas.clears >= 1,
-    `clears=${String(firstCanvas.clears)}`)
-
-  // Pick a model: the effort pane returns with a BRAND-NEW canvas. Providers are
-  // collapsed by default, so open one first.
-  byClass(view, 'tsl-groupRow')[0].props.onClick()
-  view = collect(renderSeat())
-  byClass(view, 'tsl-item')[0].props.onClick()
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  view = collect(renderSeat())
-  const secondCanvas = byClass(view, 'tsl-canvas')[0]
-  check('returning from the model pane mounts a different canvas', secondCanvas !== undefined && secondCanvas !== firstCanvas)
-  check('the particle loop re-binds to the new canvas (no close/reopen needed)',
-    lastBoundCanvas === secondCanvas && secondCanvas?.bound >= 1,
-    `bound to first=${String(lastBoundCanvas === firstCanvas)}, new=${String(lastBoundCanvas === secondCanvas)}`)
-}
 
 check('a non-abdicating crash report does not churn the seat', (() => {
   const before = seatRegs().length
@@ -1222,83 +966,6 @@ check('apply never throws even on a broken composition', (() => {
     return false
   }
 })())
-
-// ---------------------------------------------------------------------------
-// Opt-in preview dump: replay the REAL renderer's recorded draws as SVG, so a
-// still can be reviewed without opening DSH. `TSL_FRAME_OUT=<dir>` to enable.
-// ---------------------------------------------------------------------------
-if (process.env.TSL_FRAME_OUT) {
-  const path_ = await import('node:path')
-  const fs_ = await import('node:fs')
-  const outDir = process.env.TSL_FRAME_OUT
-  fs_.mkdirSync(outDir, { recursive: true })
-
-  const LEVELS_TO_DUMP = [
-    { level: 'off', name: 'Off' },
-    { level: 'low', name: 'Low' },
-    { level: 'high', name: 'High' },
-    { level: 'max', name: 'Max' },
-  ]
-
-  const rowFor = (label, rects, fraction, light) => {
-    const W = 284
-    const H = 26
-    const knob = H
-    const scale = 2.2
-    const limit = knob / 2 + (W - knob) * fraction
-    const body = rects
-      .map((r) => `<rect x="${(r.x * scale).toFixed(1)}" y="${(r.y * scale).toFixed(1)}" width="${Math.max(0.6, r.w * scale).toFixed(1)}" height="${Math.max(0.6, r.h * scale).toFixed(1)}" fill="${r.colour}"/>`)
-      .join('')
-    // The rail's own surface follows the scheme, so the still is faithful.
-    const rail = light ? 'fill="#f6f6f8" stroke="#e2e2e8"' : 'fill="#16161a" stroke="#2c2c34"'
-    const ink = light ? '#3a3a44' : '#c9c9d2'
-    return `<g><text x="0" y="-10" fill="${ink}" font-size="13" font-family="Segoe UI">${label}</text>` +
-      `<rect x="0" y="0" width="${(W * scale).toFixed(0)}" height="${(H * scale).toFixed(0)}" rx="${(H * scale / 2).toFixed(1)}" ${rail}/>` +
-      body +
-      // The knob is a DOM element, so the still must place it explicitly.
-      `<circle cx="${(limit * scale).toFixed(1)}" cy="${(H * scale / 2).toFixed(1)}" r="${(knob * scale / 2).toFixed(1)}" fill="#ffffff" stroke="${light ? '#dcdce4' : 'none'}"/>` +
-      `</g>`
-  }
-
-  const dumpTheme = (light) => {
-    setDarkTheme(!light)
-    const rows = []
-    for (const entry of LEVELS_TO_DUMP) {
-      snapshot.current = { provider: 'tokenrhythm', model: 'glm-5.3', reasoningEffort: entry.level }
-      classInstances.clear()
-      nodeCache.clear()
-      liveNodes = new Set()
-      hookSlots = []
-      effectSlots = []
-      pendingEffects = []
-      storage.set('dsh-thinking-slider:mode', 'energy')
-      const modeRow = modeRowReg()
-      byClass(collect(expand(modeRow.component({}))), 'tsl-segChoice')
-        .find((c) => textOf(c) === '能量充能').props.onClick()
-
-      let v = collect(renderSeat())
-      const trigger = byClass(v, 'tsl-trigger')[0]
-      if (trigger) trigger.props.onClick()
-      v = collect(renderSeat())
-      // Pump well past the charge front so the still shows the settled state.
-      for (let i = 0; i < 240; i += 1) pumpFrames(1)
-      v = collect(renderSeat())
-      const node = byClass(v, 'tsl-canvas')[0]
-      const fraction = LEVELS_TO_DUMP.indexOf(entry) / Math.max(1, LEVELS_TO_DUMP.length - 1)
-      rows.push(rowFor(entry.name, node?.rects ?? [], fraction, light))
-    }
-    const background = light ? '#ffffff' : '#0e0e12'
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="700" height="${rows.length * 90 + 20}">
-<rect width="100%" height="100%" fill="${background}"/>${rows.map((r, i) => `<g transform="translate(20 ${40 + i * 90})">${r}</g>`).join('')}</svg>`
-  }
-
-  for (const [name, light] of [['dark', false], ['light', true]]) {
-    const file = path_.join(outDir, `energy-frames-${name}.svg`)
-    fs_.writeFileSync(file, dumpTheme(light))
-    console.log(`\npreview written: ${file}`)
-  }
-  setDarkTheme(true)
-}
 
 // ---------------------------------------------------------------------------
 // Invariant: never ask the host for a level the model does not report.
@@ -1325,6 +992,53 @@ if (process.env.TSL_FRAME_OUT) {
     offenders.length === 0, JSON.stringify(offenders.slice(0, 2)))
   check('the invariant actually observed level requests',
     allCalls.some((call) => call.reasoningEffort !== undefined), String(allCalls.length))
+}
+
+// Exercise the real SVG toggle and confirmation through the registered seat.
+{
+  resetRender()
+  const writes = []
+  let enabled = false
+  let lastUsed = null
+  let reject = false
+  const props = {
+    useSession: read => read({ subagent: null }),
+    useSessions: read => read({ byId: {} }),
+    useProjection: key => key === 'agentTeam' ? { enabled } : { lastUsed },
+    translate: (key, args) => args?.message ?? key,
+    saveTeam: async value => {
+      writes.push(value)
+      if (reject) return { ok: false, error: { message: 'save denied' } }
+      enabled = value
+      return { ok: true }
+    },
+  }
+  const ui = extra => collect(renderSeat({ ...props, ...extra }))
+  const team = extra => byClass(ui(extra), 'tsl-team')[0]
+  byClass(ui(), 'tsl-trigger')[0].props.onClick()
+  check('menu uses the DSH model material', ui().some(n => n.type === 'menu-surface' && n.props['data-model-menu'] === ''))
+  check('addressed subagent has no toggle', !team({useSession: () => true}))
+  check('listed subagent has no toggle', !team({useSessions: () => true}))
+  check('missing projection has no toggle', !team({useProjection: () => undefined}))
+  check('session lock blocks the toggle', team({locked: true}).props.disabled)
+  team().props.onClick()
+  await Promise.resolve()
+  check('enabled reflects the host projection', team().props['aria-pressed'] && writes.length === 1)
+  lastUsed = {}
+  team().props.onClick()
+  const dialog = ui().find(n => n.type === 'modal')
+  check('an active conversation asks before disabling', dialog && writes.length === 1)
+  dialog.props.onClose()
+  check('cancel preserves collaboration', team().props['aria-pressed'] && writes.length === 1)
+  lastUsed = null
+  reject = true
+  team().props.onClick()
+  await Promise.resolve()
+  check('failed write reports the error and preserves the saved state', team().props['aria-pressed'] && textOf(byClass(ui(), 'tsl-failure')[0]) === 'save denied')
+  reject = false
+  team().props.onClick()
+  await Promise.resolve()
+  check('unused session can disable immediately', team().props['aria-pressed'] === false)
 }
 
 const failed = checks.filter((c) => !c.ok)

@@ -1,7 +1,7 @@
 {
   "name": "dsh-thinking-slider",
   "version": "0.4.6",
-  "description": "Three visual modes for picking a model's reasoning level in the DeepSeek Harness composer: hand back to the native selector, a gradient particle rail, or an energy-charging track. The levels themselves come from DSH.",
+  "description": "DSH composer model picker, reasoning slider and Agent Team toggle",
   "type": "module",
   "license": "MIT",
   "author": "MuFeng262",
@@ -16,11 +16,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/MuFeng262/dsh-thinking-slider.git"
+    "url": "git+https://github.com/iBobby-DSH-Plugins/dsh-thinking-slider.git"
   },
-  "homepage": "https://github.com/MuFeng262/dsh-thinking-slider#readme",
+  "homepage": "https://github.com/iBobby-DSH-Plugins/dsh-thinking-slider#readme",
   "bugs": {
-    "url": "https://github.com/MuFeng262/dsh-thinking-slider/issues"
+    "url": "https://github.com/iBobby-DSH-Plugins/dsh-thinking-slider/issues"
   },
   "main": "lib/index.js",
   "exports": {
@@ -35,14 +35,37 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node test/smoke.mjs"
+    "build:runtime": "node scripts/build-runtime.mjs",
+    "typecheck": "tsc -p tsconfig.host.json && tsc -p tsconfig.client.json",
+    "test": "node test/smoke.mjs",
+    "check": "pnpm typecheck && pnpm test"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web"
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-model-selection"
+      ]
     }
+  },
+  "engines": {
+    "dsh": "0.3.0-rc.1"
+  },
+  "packageManager": "pnpm@10.28.2",
+  "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1",
+    "typescript": "5.9.3",
+    "tsdown": "0.22.14",
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.2",
+    "react": "19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1"
   }
 }
