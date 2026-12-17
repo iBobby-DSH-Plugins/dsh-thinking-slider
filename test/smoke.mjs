@@ -228,6 +228,30 @@ globalThis.requestAnimationFrame = rafStub
 globalThis.cancelAnimationFrame = cafStub
 globalThis.window.requestAnimationFrame = rafStub
 globalThis.window.cancelAnimationFrame = cafStub
+/**
+ * Slow timers (1–3 s) the plugin arms, captured only while `captureSlowTimers` is
+ * set, so a test can fire the seat's waiting hint without sleeping. Short timers
+ * (the harness's own `setTimeout(0)`) and the 4 s optimistic fallback pass through.
+ */
+const slowTimers = new Map()
+let captureSlowTimers = false
+let slowTimerSeq = 0
+const realSetTimeout = globalThis.setTimeout
+const realClearTimeout = globalThis.clearTimeout
+globalThis.setTimeout = (fn, ms, ...rest) => {
+  if (captureSlowTimers && ms >= 1000 && ms < 3000) {
+    const id = { slow: ++slowTimerSeq }
+    slowTimers.set(id, fn)
+    return id
+  }
+  return realSetTimeout(fn, ms, ...rest)
+}
+globalThis.clearTimeout = (id) => {
+  if (id !== null && typeof id === 'object' && id.slow !== undefined) { slowTimers.delete(id); return }
+  realClearTimeout(id)
+}
+/** Fire every captured slow timer, as the two seconds passing would. */
+const fireSlowTimers = () => { for (const [id, fn] of [...slowTimers]) { slowTimers.delete(id); fn() } }
 /** The plugin persists its mode client-locally; give it a real store to hit. */
 const storage = new Map()
 globalThis.localStorage = {
@@ -394,15 +418,27 @@ const snapshot = {
 const calls = []
 /** Every selection ever made — tests reset `calls`, the invariant must not. */
 const allCalls = []
+/** Set while a test wants the host to hold a selection in flight, as a slow host would. */
+let holdSelect = false
+/** Resolvers of held selections; a test releases them to let the host answer. */
+const heldSelects = []
+/** Whether a released selection echoes through the store at once (the projection frame). */
+let echoSelection = true
 const directory = {
   store: { subscribe: () => () => {}, getSnapshot: () => snapshot },
   load: async () => ({ groups: catalogue }),
   select: async (selection) => {
     calls.push(selection)
     allCalls.push(selection)
+    // Mirror the host: the selection is `pending` from submission until it settles.
+    snapshot.pending = selection
+    snapshot.status = 'selecting'
+    if (holdSelect) await new Promise((resolve) => { heldSelects.push(resolve) })
     // The host echoes an accepted selection back through the store; that echo is
     // what reconciles the seat's optimistic level.
-    snapshot.current = { ...snapshot.current, ...selection }
+    if (echoSelection) snapshot.current = { ...snapshot.current, ...selection }
+    snapshot.pending = null
+    snapshot.status = 'ready'
     return { ok: true }
   },
 }
@@ -711,6 +747,119 @@ await new Promise((resolve) => setTimeout(resolve, 0))
 check('picking a model selects that provider/model', calls.at(-1)?.provider === 'teds' && calls.at(-1)?.model === 'deepseek-v4-pro', JSON.stringify(calls.at(-1) ?? null))
 check('picking a model carries its default level', 'reasoningEffort' in (calls.at(-1) ?? {}) === false, JSON.stringify(calls.at(-1) ?? null))
 
+// --- in-flight feedback waits, then the target state lands in one render ---------
+//
+// A selection normally lands within a frame or two. Drawing the pending state
+// for that long — the trigger's "…", the picker losing its highlight, the rail
+// dimming — reads as a flash, not feedback; and the pane handoff used to paint the
+// re-enabled picker, or the old model inside the new pane, on the way. The seat
+// now keeps its pre-click look for the waiting delay and lands the accepted model
+// and the effort pane in one render.
+{
+  snapshot.current = { provider: 'tokenrhythm', model: 'glm-5.3', reasoningEffort: 'high' }
+  resetRender()
+  byClass(collect(renderSeat()), 'tsl-trigger')[0].props.onClick()
+  byClass(collect(renderSeat()), 'tsl-modelRow')[0].props.onClick()
+  view = collect(renderSeat())
+  check('a disabled picker row keeps its highlight (no :enabled gate)',
+    !currentCss.includes('[data-highlighted]:enabled') && currentCss.includes('.tsl-item[data-highlighted],'))
+
+  // Hold the pick in flight, as a slow host would.
+  holdSelect = true
+  captureSlowTimers = true
+  calls.length = 0
+  byClass(view, 'tsl-item')[2].props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  view = collect(renderSeat())
+  check('the held pick is in flight', snapshot.pending?.model === 'deepseek-v4-pro', JSON.stringify(snapshot.pending))
+  check('the picker stays put while the host is silent',
+    byClass(view, 'tsl-item').length === 3 && byClass(view, 'tsl-modelRow').length === 0)
+  check('the trigger keeps the real level, not "…", before the delay',
+    textOf(byClass(view, 'tsl-triggerLevel')[0]) === 'High', textOf(byClass(view, 'tsl-triggerLevel')[0]))
+  check('picker rows block at once (no double submit)', byClass(view, 'tsl-item').every((n) => n.props.disabled === true))
+  check('the trigger announces busy to assistive tech at once', byClass(view, 'tsl-trigger')[0].props['aria-busy'] === true)
+
+  // Two seconds pass: now the seat admits it is waiting.
+  fireSlowTimers()
+  view = collect(renderSeat())
+  check('after the delay the trigger shows it is waiting',
+    textOf(byClass(view, 'tsl-triggerLevel')[0]) === '…', textOf(byClass(view, 'tsl-triggerLevel')[0]))
+
+  // The host answers: the effort pane and the accepted model land together.
+  holdSelect = false
+  captureSlowTimers = false
+  for (const release of heldSelects.splice(0)) release()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  view = collect(renderSeat())
+  check('a settled pick lands on the effort pane with the new model in one render',
+    byClass(view, 'tsl-item').length === 0 && textOf(byClass(view, 'tsl-modelRow')[0]) === 'deepseek-v4-pro',
+    `items=${byClass(view, 'tsl-item').length} row=${textOf(byClass(view, 'tsl-modelRow')[0])}`)
+  check('the trigger names the new model', textOf(byClass(view, 'tsl-trigger')[0]).includes('deepseek-v4-pro'), textOf(byClass(view, 'tsl-trigger')[0]))
+  check('the waiting hint is gone once the host answered', textOf(byClass(view, 'tsl-triggerLevel')[0]) === 'Off', textOf(byClass(view, 'tsl-triggerLevel')[0]))
+}
+
+// The projection frame can land after the RPC. The accepted selection stands in
+// for the store until it does, so the new pane never shows the old model.
+{
+  snapshot.current = { provider: 'tokenrhythm', model: 'glm-5.3', reasoningEffort: 'high' }
+  resetRender()
+  byClass(collect(renderSeat()), 'tsl-trigger')[0].props.onClick()
+  byClass(collect(renderSeat()), 'tsl-modelRow')[0].props.onClick()
+  view = collect(renderSeat())
+  holdSelect = true
+  echoSelection = false          // the RPC resolves; the projection frame is late
+  byClass(view, 'tsl-item')[2].props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  for (const release of heldSelects.splice(0)) release()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  view = collect(renderSeat())
+  check('a late projection echo does not show the old model in the new pane',
+    textOf(byClass(view, 'tsl-modelRow')[0]) === 'deepseek-v4-pro' && snapshot.current.model === 'glm-5.3',
+    `row=${textOf(byClass(view, 'tsl-modelRow')[0])} store=${snapshot.current.model}`)
+  // The echo lands: the store supersedes the stand-in.
+  snapshot.current = { provider: 'teds', model: 'deepseek-v4-pro' }
+  view = collect(renderSeat())
+  check('the projection echo supersedes the stand-in', textOf(byClass(view, 'tsl-modelRow')[0]) === 'deepseek-v4-pro')
+  echoSelection = true
+  holdSelect = false
+}
+
+// The rail too: a held commit ignores drags at once but dims only after the delay.
+{
+  snapshot.current = { provider: 'tokenrhythm', model: 'glm-5.3', reasoningEffort: 'high' }
+  resetRender()
+  const teamProps = {
+    useSession: (read) => read({ subagent: null }),
+    useSessions: (read) => read({ byId: {} }),
+    useProjection: (key) => key === 'agentTeam' ? { enabled: false } : { lastUsed: null },
+    translate: (key, args) => args?.message ?? key,
+    saveTeam: async () => ({ ok: true }),
+  }
+  byClass(collect(renderSeat(teamProps)), 'tsl-trigger')[0].props.onClick()
+  view = collect(renderSeat(teamProps))
+  const railOf = (nodes) => byClass(nodes, 'tsl-trackWrap')[0]
+  holdSelect = true
+  captureSlowTimers = true
+  railOf(view).props.onPointerDown({ preventDefault() {}, currentTarget: { setPointerCapture() {} }, clientX: 419, pointerId: 1 })
+  railOf(view).props.onPointerUp({ clientX: 419 })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  view = collect(renderSeat(teamProps))
+  check('a held commit shows the chosen level at once (the target, not an intermediate state)',
+    textOf(byClass(view, 'tsl-triggerLevel')[0]) === 'Max', textOf(byClass(view, 'tsl-triggerLevel')[0]))
+  check('the rail ignores drags at once but does not dim before the delay',
+    railOf(view).props['aria-disabled'] === true && railOf(view).props['data-inert'] === false,
+    `aria=${railOf(view).props['aria-disabled']} data-inert=${railOf(view).props['data-inert']}`)
+  check('the model row and team toggle stay enabled before the delay',
+    byClass(view, 'tsl-modelRow')[0].props.disabled === false && byClass(view, 'tsl-team')[0]?.props.disabled === false,
+    `row=${byClass(view, 'tsl-modelRow')[0].props.disabled} team=${byClass(view, 'tsl-team')[0]?.props.disabled}`)
+  fireSlowTimers()
+  view = collect(renderSeat(teamProps))
+  check('after the delay the rail dims', railOf(view).props['data-inert'] === true, String(railOf(view).props['data-inert']))
+  holdSelect = false
+  captureSlowTimers = false
+  for (const release of heldSelects.splice(0)) release()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
 // --- a model with no reasoning levels ---------------------------------------
 snapshot.current = { provider: 'tokenrhythm', model: 'plain-model' }
 const plain = collect(renderSeat())

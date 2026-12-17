@@ -117,7 +117,7 @@ body[data-ds-dark-theme] .tsl-thumb{background:var(--dsw-alias-label-primary);bo
 .tsl-clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:50%;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .tsl-list{min-height:0;overflow-x:hidden;overflow-y:auto}
 .tsl-item{display:flex;align-items:center;gap:6px;box-sizing:border-box;width:100%;min-height:34px;padding:5px 7px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:inherit;font:inherit;font-size:13px;line-height:18px;text-align:left;cursor:pointer}
-.tsl-clear:hover,.tsl-item[data-highlighted]:enabled,.tsl-item:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}
+.tsl-clear:hover,.tsl-item[data-highlighted],.tsl-item:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}
 .tsl-itemText{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tsl-ramp{display:inline-flex;flex:none;gap:3px}
 .tsl-rampDot{width:5px;height:5px;border-radius:50%;corner-shape:round}
@@ -155,6 +155,8 @@ installStyles()
 const clamp01 = (value) => (value < 0 ? 0 : value > 1 ? 1 : value)
 const RETRY_BASE_MS = 1200
 const RETRY_CAP_MS = 10000
+/** How long the host may stay silent before the seat shows that it is waiting. */
+const WAITING_HINT_MS = 2000
 
 class SeatBoundary extends react.Component {
   constructor(props) {
@@ -244,6 +246,12 @@ function centerOf(index, count) {
   return `calc(var(--tsl-knob) / 2 + (100% - var(--tsl-knob)) * ${fraction})`
 }
 
+/** Whether two selections agree on route and effort; an absent effort is its own value. */
+function sameSelection(left, right) {
+  if (left === null || left === undefined || right === null || right === undefined) return false
+  return left.provider === right.provider && left.model === right.model && left.reasoningEffort === right.reasoningEffort
+}
+
 function Seat(props) {
   const { locked, available, directory, load, select } = props
 
@@ -281,7 +289,19 @@ function Seat(props) {
 
   const groups = Array.isArray(state?.groups) ? state.groups : []
   const failures = Array.isArray(state?.failures) ? state.failures : []
-  const current = state?.current ?? null
+  const stored = state?.current ?? null
+  /**
+   * The selection the host just accepted, standing in for `current` until the
+   * Session projection echoes it.
+   *
+   * `select()` resolves once the host recorded the choice, but the frame that
+   * moves `current` is a separate message; when it lands a beat later the
+   * effort pane would first paint the OLD model and then jump. Any movement
+   * of the store's own value supersedes the stand-in.
+   */
+  const [accepted, setAccepted] = react.useState(null)
+  react.useEffect(() => { setAccepted(null) }, [stored])
+  const current = accepted !== null && !sameSelection(stored, accepted) ? accepted : stored
 
   const currentModel = react.useMemo(() => {
     if (current === null) return undefined
@@ -318,7 +338,25 @@ function Seat(props) {
   const shownEffort = preview ?? optimistic ?? activeEffort
   react.useEffect(() => { setOptimistic(null); setPreview(null) }, [current?.provider, current?.model])
   const busy = state?.pending !== null && state?.pending !== undefined
-  const inert = busy || locked === true || available !== true || current === null || !supported
+  /**
+   * In-flight feedback waits.
+   *
+   * A selection normally lands within a frame or two, so drawing the pending
+   * state for that long is a flash, not feedback: the trigger's level became
+   * "…", the picker lost its highlight and the rail dimmed, all for a round
+   * trip nobody perceives. The seat keeps its pre-click look until the host has
+   * been silent for WAITING_HINT_MS, and only then shows that it waits.
+   * Interaction still blocks at once; the host owns that race.
+   */
+  const [waiting, setWaiting] = react.useState(false)
+  react.useEffect(() => {
+    if (!busy) { setWaiting(false); return undefined }
+    const timer = setTimeout(() => setWaiting(true), WAITING_HINT_MS)
+    return () => clearTimeout(timer)
+  }, [busy, state?.pending])
+  /** Unavailable for a reason waiting cannot clear: locked, unaddressable, no model, no levels. */
+  const unavailable = locked === true || available !== true || current === null || !supported
+  const inert = unavailable || busy
 
   const index = Math.max(0, efforts.findIndex(level => level.id === shownEffort))
   const isOff = shownEffort === 'off'
@@ -445,16 +483,20 @@ function Seat(props) {
   const chooseModel = (group, model) => {
     setNotice(null)
     const effort = model?.reasoning?.defaultEffort
-    const same = current !== null && current.provider === group.id && current.model === model.id
+    const selection = {
+      provider: group.id,
+      model: model.id,
+      ...(effort === undefined ? {} : { reasoningEffort: effort }),
+    }
+    const same = current !== null && current.provider === selection.provider && current.model === selection.model
     if (!same) {
-      void select({
-        provider: group.id,
-        model: model.id,
-        ...(effort === undefined ? {} : { reasoningEffort: effort }),
-      }).then((result) => {
+      void select(selection).then((result) => {
         if (result !== undefined && result !== null && result.ok === false) {
           setNotice(`${result.error?.code ?? 'error'}: ${result.error?.message ?? '选择失败'}`)
         } else {
+          // One render: the accepted model and the effort pane land together,
+          // so the card never shows the old model inside the new pane.
+          setAccepted(selection)
           setPane('effort')
         }
       }).catch((error) => {
@@ -477,6 +519,7 @@ function Seat(props) {
     disabled: locked === true || available !== true,
     'aria-label': '选择模型 ' + modelLabel,
     'aria-expanded': open,
+    'aria-busy': busy,
     title: supported ? `${modelLabel} · ${activeLabel}` : modelLabel,
     onClick: () => {
       setNotice(null)
@@ -492,7 +535,7 @@ function Seat(props) {
       supported
         ? jsx('span', {
             className: 'tsl-triggerLevel',
-            children: busy ? '…' : activeLabel,
+            children: waiting ? '…' : activeLabel,
           })
         : null,
       triggerChevron,
@@ -524,7 +567,7 @@ function Seat(props) {
     'aria-valuenow': Math.max(0, index),
     'aria-valuetext': activeLabel,
     'aria-disabled': inert,
-    'data-inert': inert,
+    'data-inert': unavailable || waiting,
     onPointerDown: (event) => {
       if (inert) return
       event.preventDefault()
@@ -577,14 +620,14 @@ function Seat(props) {
     children: [
       jsxs('div', {className: 'tsl-bar', children: [
         jsxs('button', {
-          type: 'button', className: 'tsl-modelRow', disabled: locked || busy,
+          type: 'button', className: 'tsl-modelRow', disabled: locked || waiting,
           onClick: () => setPane('model'),
           children: [
             jsx('span', { className: 'tsl-modelName', children: modelLabel }),
             jsx(IconChevronRightOutlineRegular, {size: 14, 'aria-hidden': true}),
           ],
         }),
-        props.saveTeam && jsx(props.TeamButton, {...props, locked: locked || busy, confirming, confirmDisable, report: setNotice}),
+        props.saveTeam && jsx(props.TeamButton, {...props, locked: locked || waiting, confirming, confirmDisable, report: setNotice}),
       ]}),
       supported ? track : null,
       supported ? scale : null,
@@ -918,4 +961,3 @@ export function register(ctx, teamButton) {
     record('apply', error)
   }
 }
-
