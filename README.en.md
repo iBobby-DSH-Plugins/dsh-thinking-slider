@@ -1,0 +1,27 @@
+# Model & Reasoning
+
+[简体中文](README.md) · English
+
+Click the model name below the composer to switch models or drag the reasoning slider.
+
+| Light | Dark |
+|---|---|
+| ![Light](https://github.com/iBobby-DSH-Plugins/dsh-thinking-slider/blob/main/docs/slider-light.png) | ![Dark](https://github.com/iBobby-DSH-Plugins/dsh-thinking-slider/blob/main/docs/slider-dark.png) |
+
+DSH 0.3.0-rc.4 verified by source review, automated checks and isolated Web loading. Desktop testing on this version is pending.
+
+## Install and use
+
+In DSH Desktop, open Plugins → Add plugin → Git repository and paste this URL. Quit and reopen DSH after installation.
+
+```text
+https://github.com/iBobby-DSH-Plugins/dsh-thinking-slider.git
+```
+
+Switch models at the top left of the panel. The team icon at the top right toggles collaboration in the main session.
+
+The slider hides when the model has no selectable reasoning levels. Choose the official style in Settings → General → Reasoning slider to restore the native menu.
+
+## Sources and licensing
+
+Based on [MuFeng262/dsh-thinking-slider](https://github.com/MuFeng262/dsh-thinking-slider) · [MIT](LICENSE)
