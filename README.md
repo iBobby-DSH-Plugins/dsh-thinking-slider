@@ -8,7 +8,7 @@
 |---|---|
 | ![浅色模式下的推理强度滑块](https://raw.githubusercontent.com/iBobby-DSH-Plugins/dsh-thinking-slider/main/docs/slider-light.png) | ![深色模式下的推理强度滑块](https://raw.githubusercontent.com/iBobby-DSH-Plugins/dsh-thinking-slider/main/docs/slider-dark.png) |
 
-已验证 DSH 0.3.0-rc.4 的源码、自动化检查及隔离 Web 加载，尚未在该版 Desktop 实测。
+已验证 DSH 0.4.0-rc.1 的源码、自动化检查及隔离 Web 加载，尚未在该版 Desktop 实测。
 
 ## 安装与使用
 

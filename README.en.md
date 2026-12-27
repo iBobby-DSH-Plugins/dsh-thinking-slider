@@ -8,7 +8,7 @@ Click the model name below the composer to switch models or drag the reasoning s
 |---|---|
 | ![Reasoning slider in light mode](https://raw.githubusercontent.com/iBobby-DSH-Plugins/dsh-thinking-slider/main/docs/slider-light.png) | ![Reasoning slider in dark mode](https://raw.githubusercontent.com/iBobby-DSH-Plugins/dsh-thinking-slider/main/docs/slider-dark.png) |
 
-DSH 0.3.0-rc.4 verified by source review, automated checks and isolated Web loading. Desktop testing on this version is pending.
+DSH 0.4.0-rc.1 verified by source review, automated checks and isolated Web loading. Desktop testing on this version is pending.
 
 ## Install and use
 
