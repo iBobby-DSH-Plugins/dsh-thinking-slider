@@ -33,6 +33,8 @@ const readMode = () => {
     return DEFAULT_MODE
   }
 }
+const PROVIDER_DEFAULT = Symbol('provider default')
+let modeSaveFailed = false
 let currentMode = readMode()
 const modeListeners = new Set()
 /** Current rail mode. */
@@ -44,11 +46,12 @@ const subscribeMode = (listener) => {
 }
 /** Switch the rail mode and persist it. */
 const setMode = (next) => {
-  if (!MODES.includes(next) || next === currentMode) return
+  if (!MODES.includes(next) || (next === currentMode && !modeSaveFailed)) return
   currentMode = next
   try {
-    globalThis.localStorage?.setItem(MODE_KEY, next)
-  } catch {}
+    globalThis.localStorage.setItem(MODE_KEY, next)
+    modeSaveFailed = false
+  } catch { modeSaveFailed = true }
   for (const listener of [...modeListeners]) listener()
 }
 /** React hook over the mode store. */
@@ -310,9 +313,13 @@ function Seat(props) {
   }, [groups, current])
 
   const reasoning = currentModel?.reasoning
-  const efforts = react.useMemo(() => visibleEfforts(current?.provider, reasoning), [reasoning, current?.provider])
+  const efforts = react.useMemo(() => {
+    const levels = visibleEfforts(current?.provider, reasoning)
+    if (!levels.length || reasoning.defaultEffort !== undefined) return levels
+    return [{ id: PROVIDER_DEFAULT, name: props.modelText?.('effort.providerDefault') ?? '提供商默认' }, ...levels]
+  }, [reasoning, current?.provider, props.modelText])
   const supported = efforts.length > 0
-  const activeEffort = current?.reasoningEffort ?? currentModel?.reasoning?.defaultEffort ?? null
+  const activeEffort = current?.reasoningEffort ?? reasoning?.defaultEffort ?? PROVIDER_DEFAULT
   /**
    * The level the user just committed, shown before the store round-trip
    * lands. Serving the level straight from `activeEffort` means the rail sits
@@ -370,7 +377,7 @@ function Seat(props) {
         const result = await select({
           provider: current.provider,
           model: current.model,
-          ...(effort === null || effort === undefined ? {} : { reasoningEffort: effort }),
+          ...(effort === PROVIDER_DEFAULT || effort == null ? {} : { reasoningEffort: effort }),
         })
         if (result !== undefined && result !== null && result.ok === false) {
           setOptimistic(null)
@@ -548,7 +555,7 @@ function Seat(props) {
         left: centerOf(at, efforts.length),
       },
       children: level?.name ?? level?.id,
-    }, level?.id ?? at)),
+    }, at)),
   })
 
   const track = jsxs('div', {
@@ -598,7 +605,7 @@ function Seat(props) {
             children: efforts.map((level, at) => jsx('span', {
               className: 'tsl-tick',
               style: { left: centerOf(at, efforts.length) },
-            }, `tick-${level?.id ?? at}`)),
+            }, `tick-${at}`)),
           }),
           jsx('div', {
             className: 'tsl-thumb',
@@ -738,6 +745,7 @@ const showNotice = (entry) => {
 function ModeRow() {
   const mode = useMode()
   const id = react.useId()
+  const failed = react.useSyncExternalStore(subscribeMode, () => modeSaveFailed, () => false)
   return jsxs('div', {
     className: 'tsl-setting',
     children: [
@@ -750,6 +758,7 @@ function ModeRow() {
             id: id + '-' + mode + '-panel', 'aria-labelledby': id + '-' + mode,
             children: MODE_HINTS[mode],
           }),
+          failed && jsx('span', { role: 'alert', className: 'tsl-settingHint', children: '无法保存滑块模式，当前修改仅在本页有效。' }),
         ],
       }),
       jsx(SegmentedControl, {

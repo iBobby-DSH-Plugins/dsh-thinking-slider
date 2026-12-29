@@ -22,6 +22,8 @@ https://github.com/iBobby-DSH-Plugins/dsh-thinking-slider.git
 
 没有可选推理档位时滑块自动隐藏。在「插件 → 我的 → 模型与推理强度 → 设置」选择「官方」即可恢复原生菜单。
 
+未指定默认推理档位的模型支持选择「提供商默认」来清除手动档位。浏览器无法保存滑块模式时会提示仅本页生效。
+
 ## 来源与许可
 
 基于[MuFeng262/dsh-thinking-slider](https://github.com/MuFeng262/dsh-thinking-slider) · [MIT](LICENSE)

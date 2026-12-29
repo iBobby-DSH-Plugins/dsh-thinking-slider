@@ -22,6 +22,8 @@ Switch models at the top left of the panel. The team icon at the top right toggl
 
 The slider hides when the model has no selectable reasoning levels. Choose the official style in Plugins → My plugins → Model & Reasoning → Settings to restore the native menu.
 
+For models without an explicit default, select Provider default to clear a manual reasoning choice. A warning appears if slider mode changes can only apply to the current page.
+
 ## Sources and licensing
 
 Based on [MuFeng262/dsh-thinking-slider](https://github.com/MuFeng262/dsh-thinking-slider) · [MIT](LICENSE)

@@ -391,6 +391,7 @@ const catalogue = [
         id: 'glm-5.3',
         name: 'glm-5.3',
         reasoning: {
+          defaultEffort: 'high',
           efforts: [
             { id: 'off', name: 'Off' },
             { id: 'low', name: 'Low' },
@@ -436,7 +437,7 @@ const directory = {
     if (holdSelect) await new Promise((resolve) => { heldSelects.push(resolve) })
     // The host echoes an accepted selection back through the store; that echo is
     // what reconciles the seat's optimistic level.
-    if (echoSelection) snapshot.current = { ...snapshot.current, ...selection }
+    if (echoSelection) snapshot.current = { ...selection }
     snapshot.pending = null
     snapshot.status = 'ready'
     return { ok: true }
@@ -628,6 +629,30 @@ const textOf = (node) => {
   return ''
 }
 
+const goGroup = {id:"dsh-opencode-go", name:"Go", models:[{id:"example-go", reasoning:{efforts:catalogue[0].models[0].reasoning.efforts}}]}
+// An unspecified default is distinct from the first concrete effort.
+{
+  snapshot.groups = [goGroup]
+  snapshot.current = {provider:'dsh-opencode-go', model:'example-go'}
+  const level = () => textOf(byClass(collect(renderSeat()), 'tsl-triggerLevel')[0])
+  check('provider default appears before selection', level() === 'effort.providerDefault')
+  byClass(collect(renderSeat()), 'tsl-trigger')[0].props.onClick()
+  const key = async key => {
+    byClass(collect(renderSeat()), 'tsl-trackWrap')[0].props.onKeyDown({key, preventDefault(){}})
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+  await key('End')
+  check('explicit max works after the default', level() === 'Max')
+  await key('Home')
+  check('provider default removes the override', !('reasoningEffort' in calls.at(-1)))
+  resetRender()
+  check('provider default survives reopening', level() === 'effort.providerDefault')
+  snapshot.groups = catalogue
+  snapshot.current = {provider:'tokenrhythm',model:'glm-5.3',reasoningEffort:'high'}
+  calls.length = 0
+  resetRender()
+}
+
 // --- closed state -----------------------------------------------------------
 let view = collect(renderSeat())
 let trigger = byClass(view, 'tsl-trigger')[0]
@@ -794,7 +819,7 @@ check('picking a model carries its default level', 'reasoningEffort' in (calls.a
     byClass(view, 'tsl-item').length === 0 && textOf(byClass(view, 'tsl-modelRow')[0]) === 'deepseek-v4-pro',
     `items=${byClass(view, 'tsl-item').length} row=${textOf(byClass(view, 'tsl-modelRow')[0])}`)
   check('the trigger names the new model', textOf(byClass(view, 'tsl-trigger')[0]).includes('deepseek-v4-pro'), textOf(byClass(view, 'tsl-trigger')[0]))
-  check('the waiting hint is gone once the host answered', textOf(byClass(view, 'tsl-triggerLevel')[0]) === 'Off', textOf(byClass(view, 'tsl-triggerLevel')[0]))
+  check('the waiting hint resolves to the provider default', textOf(byClass(view, 'tsl-triggerLevel')[0]) === 'effort.providerDefault', textOf(byClass(view, 'tsl-triggerLevel')[0]))
 }
 
 // The projection frame can land after the RPC. The accepted selection stands in
@@ -944,6 +969,14 @@ check('the boundary renders a fallback instead of nothing', byClass(boundaryView
       loads === beforeSessionChange + 1, `before=${beforeSessionChange} after=${loads}`)
     resetRender()
   }
+
+  const originalSetItem = globalThis.localStorage.setItem
+  globalThis.localStorage.setItem = () => { throw new Error('storage unavailable') }
+  selector.onChange('particle')
+  check('storage failure is visible', collect(expand(row.component({}))).some(n => n.props.role === 'alert'))
+  globalThis.localStorage.setItem = originalSetItem
+  selector.onChange('plain')
+  check('success clears storage failure', !collect(expand(row.component({}))).some(n => n.props.role === 'alert'))
 
   // Switching to 官方 must give the composer back to the shipped selector.
   const claimedBefore = claimed.has('p:-1')
@@ -1121,7 +1154,7 @@ check('apply never throws even on a broken composition', (() => {
 // ---------------------------------------------------------------------------
 {
   const effortsFor = (provider, modelId) => {
-    const route = catalogue.find((entry) => entry.id === provider)
+    const route = [...catalogue,goGroup].find((entry) => entry.id === provider)
     const model = route?.models?.find((entry) => entry.id === modelId)
     return model?.reasoning?.efforts
   }
