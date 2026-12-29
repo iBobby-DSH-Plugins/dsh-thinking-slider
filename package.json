@@ -1,6 +1,6 @@
 {
   "name": "dsh-thinking-slider",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "DSH composer model picker, reasoning slider and Agent Team toggle",
   "type": "module",
   "license": "MIT",
