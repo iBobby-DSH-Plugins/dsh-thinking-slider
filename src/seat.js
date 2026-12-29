@@ -2,7 +2,7 @@ import {ModelPane, visibleEfforts} from './ModelPane.js'
 import * as react from 'react'
 import {jsx,jsxs} from 'react/jsx-runtime'
 import {createPortal} from 'react-dom'
-import {MenuSurface,IconChevronDownOutlineRegular,IconDataOutlineRegular,IconChevronRightOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
+import {SegmentedControl,MenuSurface,IconChevronDownOutlineRegular,IconDataOutlineRegular,IconChevronRightOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 const LOG = '[dsh-thinking-slider]'
 
 // ---------------------------------------------------------------------
@@ -11,9 +11,7 @@ const LOG = '[dsh-thinking-slider]'
 // Deliberately client-local (localStorage) rather than a Host Config
 // schema: a schema would require `@deepseek-ai/schemastery`, which is NOT
 // resolvable from a plugin that lives outside `<profile>/node_modules`
-// (the junction dev layout). The settings row below is registered into
-// `settings.general.item`, which the settings panel renders without any
-// namespace filtering, so no Host plumbing is needed at all.
+// (the junction dev layout). The plugin page reads this store directly.
 // ---------------------------------------------------------------------
 /** Selectable rail modes, in settings order. */
 const MODES = ['official', 'plain', 'particle', 'energy']
@@ -80,7 +78,6 @@ const CSS = `
 .tsl-ticks{color:var(--dsw-alias-label-primary)}
 .tsl-scaleItem[data-active=true]{color:var(--dsw-alias-brand-primary)}
 .tsl-rampDot{background:var(--dsw-alias-brand-primary)}
-.tsl-seg{display:flex;background:var(--dsw-alias-interactive-bg-hover);border-radius:999px;padding:2px}
 @media(prefers-reduced-motion:no-preference){
 .tsl-fill[data-mode]:not([data-mode=plain])::before{content:"";position:absolute;inset:0;color:var(--dsw-alias-bg-layer-1);opacity:.5;background:radial-gradient(circle,currentColor 1px,transparent 1.5px) 0 0/12px 9px;animation:tsl-flow 1.5s linear infinite}
 .tsl-fill[data-mode=energy]::before{background:linear-gradient(100deg,transparent,currentColor,transparent) 0 0/48px 100%;animation-duration:.85s}
@@ -127,14 +124,12 @@ body[data-ds-dark-theme] .tsl-thumb{background:var(--dsw-alias-label-primary);bo
 .tsl-fallbackBadge{font-size:11px;color:var(--dsw-alias-state-warn-primary)}
 .tsl-fallbackRetry{border:0;padding:0;background:0 0;color:inherit;font:inherit;font-size:11px;text-decoration:underline;cursor:pointer;opacity:.85}
 .tsl-fallbackRetry:hover{opacity:1}
-.tsl-setting{display:flex;align-items:center;gap:12px;padding:12px 0;min-width:0}
-.tsl-settingText{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
-.tsl-settingTitle{font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary)}
-.tsl-settingHint{font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary)}
-.tsl-segChoice{border:0;background:0 0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:18px;padding:3px 10px;border-radius:999px;cursor:pointer;white-space:nowrap}
-.tsl-segChoice:hover:not([data-active=true]){background:var(--dsw-alias-interactive-bg-hover)}
-.tsl-segChoice[data-active=true]{background:var(--dsw-alias-interactive-bg-active,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent)}
-.tsl-segChoice:focus-visible{box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary))}
+.tsl-setting{display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-width:0}
+.tsl-settingText{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 160px}
+.tsl-settingTitle{font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary)}
+.tsl-settingHint{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.tsl-setting .tsl-seg{min-width:0;max-width:100%;grid-auto-columns:minmax(0,1fr)}
+.tsl-setting .tsl-seg [role=tab]{min-width:0;padding:0 8px;height:auto;min-height:28px;white-space:normal}
 `
 const TAG_ID = 'dsh-thinking-slider/styles.css'
 const installStyles = () => {
@@ -739,15 +734,10 @@ const showNotice = (entry) => {
   } catch {}
 }
 
-/**
- * The Settings → General row that picks the rail mode.
- *
- * Reads the module-level mode store directly, so it needs neither a Host
- * Config namespace nor a slot store: `settings.general.item` renders every
- * registration unconditionally.
- */
+/** The mode picker on the plugin's own Settings tab. */
 function ModeRow() {
   const mode = useMode()
+  const id = react.useId()
   return jsxs('div', {
     className: 'tsl-setting',
     children: [
@@ -755,23 +745,16 @@ function ModeRow() {
         className: 'tsl-settingText',
         children: [
           jsx('span', { className: 'tsl-settingTitle', children: '推理滑块' }),
-          jsx('span', { className: 'tsl-settingHint', children: MODE_HINTS[mode] ?? MODE_HINTS.particle }),
+          jsx('span', {
+            className: 'tsl-settingHint', role: 'tabpanel',
+            id: id + '-' + mode + '-panel', 'aria-labelledby': id + '-' + mode,
+            children: MODE_HINTS[mode],
+          }),
         ],
       }),
-      jsx('div', {
-        className: 'tsl-seg',
-        role: 'radiogroup',
-        'aria-label': '推理滑块模式',
-        children: MODES.map((id) => jsx('button', {
-          type: 'button',
-          role: 'radio',
-          'aria-checked': mode === id,
-          'data-active': mode === id,
-          className: 'tsl-segChoice',
-          title: MODE_HINTS[id],
-          onClick: () => setMode(id),
-          children: MODE_LABELS[id],
-        }, id)),
+      jsx(SegmentedControl, {
+        className: 'tsl-seg', id, value: mode, onChange: setMode, label: '推理滑块模式',
+        options: MODES.map(value => ({ value, label: MODE_LABELS[value], title: MODE_HINTS[value] })),
       }),
     ],
   })
@@ -779,12 +762,12 @@ function ModeRow() {
 
 export function register(ctx, teamButton) {
   try {
-    // The mode row lives in Settings → General, independent of whether the
+    // The mode row lives in the plugin manager, independent of whether the
     // composer seat has a place to mount.
     try {
-      ctx.slots.inject('settings.general.item', () =>
+      ctx.slots.inject('plugins.bundle.config', () =>
         ctx.slots.register(
-          { name: 'settings.general.item', id: 'thinking-slider-mode', order: 12 },
+          { name: 'plugins.bundle.config', key: 'dsh-thinking-slider' },
           ModeRow,
         ),
       )

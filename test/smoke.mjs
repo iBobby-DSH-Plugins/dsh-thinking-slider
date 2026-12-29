@@ -265,7 +265,7 @@ let loadedId
 let factoryRef
 
 const require_ = (id) => {
-  if (id === "@deepseek-ai/dsh-client-ui-primitives") return {MenuGroup:"section", Input:"input", IconCheckOutlineRegular:"svg", IconCloseFillRegular:"svg", IconChevronDownOutlineRegular:"svg", IconAgentsOutlineRegular:"svg", Modal:"modal", Button:"button", MenuSurface:"menu-surface", IconDataOutlineRegular:"svg", IconChevronRightOutlineRegular:"svg"}
+  if (id === "@deepseek-ai/dsh-client-ui-primitives") return {SegmentedControl:"segmented-control", MenuGroup:"section", Input:"input", IconCheckOutlineRegular:"svg", IconCloseFillRegular:"svg", IconChevronDownOutlineRegular:"svg", IconAgentsOutlineRegular:"svg", Modal:"modal", Button:"button", MenuSurface:"menu-surface", IconDataOutlineRegular:"svg", IconChevronRightOutlineRegular:"svg"}
   if (id === 'react') return React
   if (id === 'react/jsx-runtime') return { jsx, jsxs }
   if (id === 'react-dom') return { createPortal: (children) => children }
@@ -304,10 +304,10 @@ const injectedKeys = []
 
 /** Cell key per SlotCore: single cells by priority, list cells by id. */
 const cellOf = (options) =>
-  options.name === 'conversation.input.model' ? `p:${String(options.priority)}` : `id:${String(options.id)}`
+  options.name === 'conversation.input.model' ? `p:${String(options.priority)}` : `key:${String(options.key)}`
 
 /** Slot declarations the harness serves, mirroring declaration lifecycles. */
-const declaredSlots = new Set(['conversation.input.model', 'settings.general.item'])
+const declaredSlots = new Set(['conversation.input.model', 'plugins.bundle.config'])
 /** Pending `slots.inject` waits, by slot key. */
 const injectWaits = new Map()
 
@@ -360,7 +360,7 @@ const slots = {
     if (!declaredSlots.has(options.name)) {
       throw new Error(`slot "${options.name}" is not declared (a parent entry's children table must declare it)`)
     }
-    // Mirror SlotCore: `single` refuses a taken priority, `list` a taken id.
+    // Mirror SlotCore: `single` refuses a taken priority, `keyed` a taken key.
     const cell = cellOf(options)
     if (claimed.has(cell)) {
       duplicateStrikes += 1
@@ -380,7 +380,7 @@ const slots = {
 /** Registrations of one slot name, in registration order. */
 const regsOf = (name) => registrations.filter((entry) => entry.options.name === name)
 const seatRegs = () => regsOf('conversation.input.model')
-const rowRegs = () => regsOf('settings.general.item')
+const rowRegs = () => regsOf('plugins.bundle.config')
 
 const catalogue = [
   {
@@ -465,15 +465,14 @@ const loadPlugin = () => {
 
 loadPlugin()
 
-check('waits for the composer seat and the General settings row',
-  injectedKeys.includes('conversation.input.model') && injectedKeys.includes('settings.general.item'),
+check('waits for the composer seat and the plugin settings row',
+  injectedKeys.includes('conversation.input.model') && injectedKeys.includes('plugins.bundle.config'),
   injectedKeys.join(', '))
 check('registers exactly one seat', seatRegs().length === 1, String(seatRegs().length))
 check('registers one settings row', rowRegs().length === 1, String(rowRegs().length))
 
-/** The settings row with this registration id. */
-const rowById = (id) => rowRegs().find((entry) => entry.options.id === id)
-const modeRowReg = () => rowById('thinking-slider-mode')
+check('does not extend global settings', !injectedKeys.some(key => key.startsWith('settings.')))
+const modeRowReg = () => rowRegs().find((entry) => entry.options.key === 'dsh-thinking-slider')
 const reg = seatRegs()[0]
 check('shadows at priority -1', reg.options.priority === -1, String(reg.options.priority))
 
@@ -914,12 +913,12 @@ check('the boundary renders a fallback instead of nothing', byClass(boundaryView
 {
   const row = modeRowReg()
   const modeView = collect(expand(row.component({})))
-  const choices = byClass(modeView, 'tsl-segChoice')
-  check('the settings row offers every mode', choices.length === 4, String(choices.length))
-  check('the settings row marks the active mode',
-    choices.filter((c) => c.props['data-active'] === true).length === 1)
-  check('the settings row defaults to plain',
-    textOf(choices.find((c) => c.props['data-active'] === true)) === '简洁')
+  const selector = modeView.find(node => node.type === 'segmented-control').props
+  check('the native settings control offers every mode',
+    selector.options.map(option => option.value).join(',') === 'official,plain,particle,energy')
+  check('the active mode is linked to its hint', modeView.some(node =>
+    node.props.role === 'tabpanel' && node.props.id === selector.id + '-' + selector.value + '-panel'))
+  check('the settings row defaults to plain', selector.value === 'plain')
 
   // The directory must be fetched once per session, not once per render: the
   // slot entry rebuilds `load` every pass, so an effect keyed on it re-fetches
@@ -948,7 +947,7 @@ check('the boundary renders a fallback instead of nothing', byClass(boundaryView
 
   // Switching to 官方 must give the composer back to the shipped selector.
   const claimedBefore = claimed.has('p:-1')
-  choices.find((c) => textOf(c) === '官方').props.onClick()
+  selector.onChange('official')
   check('choosing 官方 releases the composer seat', seatRegs().at(-1) !== undefined && !claimed.has('p:-1'),
     `claimed -1 before=${String(claimedBefore)} after=${String(claimed.has('p:-1'))}`)
   check('choosing 官方 persists the mode', storage.get('dsh-thinking-slider:mode') === 'official',
@@ -958,7 +957,7 @@ check('the boundary renders a fallback instead of nothing', byClass(boundaryView
   // and the shadowing priority is held again": earlier tests leave leaked
   // generations subscribed, so an exact count is not meaningful here.
   const seatsBefore = seatRegs().length
-  choices.find((c) => textOf(c) === '粒子').props.onClick()
+  selector.onChange('particle')
   check('switching back reclaims the composer seat',
     seatRegs().length > seatsBefore && claimed.has('p:-1'),
     `before=${seatsBefore} after=${seatRegs().length} holds -1=${String(claimed.has('p:-1'))}`)
@@ -967,8 +966,7 @@ check('the boundary renders a fallback instead of nothing', byClass(boundaryView
 // A re-declaration must not resurrect the seat while the mode is `official`.
 {
   const modeRow = modeRowReg()
-  byClass(collect(expand(modeRow.component({}))), 'tsl-segChoice')
-    .find((c) => textOf(c) === '官方').props.onClick()
+  collect(expand(modeRow.component({}))).find(node => node.type === 'segmented-control').props.onChange('official')
   const afterOfficial = seatRegs().length
   collapseSlot('conversation.input.model')
   declareSlot('conversation.input.model')
@@ -976,8 +974,7 @@ check('the boundary renders a fallback instead of nothing', byClass(boundaryView
     seatRegs().length === afterOfficial, `added=${seatRegs().length - afterOfficial}`)
 
   // Back to particle: the live declaration must mount again.
-  byClass(collect(expand(modeRowReg().component({}))), 'tsl-segChoice')
-    .find((c) => textOf(c) === '粒子').props.onClick()
+  collect(expand(modeRowReg().component({}))).find(node => node.type === 'segmented-control').props.onChange('particle')
   check('returning to particle mounts on the live declaration',
     seatRegs().length === afterOfficial + 1 && claimed.has('p:-1'),
     `added=${seatRegs().length - afterOfficial} holds -1=${String(claimed.has('p:-1'))}`)

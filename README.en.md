@@ -20,7 +20,7 @@ https://github.com/iBobby-DSH-Plugins/dsh-thinking-slider.git
 
 Switch models at the top left of the panel. The team icon at the top right toggles collaboration in the main session.
 
-The slider hides when the model has no selectable reasoning levels. Choose the official style in Settings → General → Reasoning slider to restore the native menu.
+The slider hides when the model has no selectable reasoning levels. Choose the official style in Plugins → My plugins → Model & Reasoning → Settings to restore the native menu.
 
 ## Sources and licensing
 
